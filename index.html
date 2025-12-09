@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>旅行助手 | 極簡行程管理</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=default"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyC6eC2lS1eL8H5tLJzUOj7jK7q1Z7w6Q6w&libraries=places"></script>
+    <style>
+        /* 自定義滾動條樣式 */
+        .scrollbar-thin::-webkit-scrollbar {
+            width: 4px;
+        }
+        .scrollbar-thin::-webkit-scrollbar-track {
+            background: #EFEFF1;
+        }
+        .scrollbar-thin::-webkit-scrollbar-thumb {
+            background: #C9CBE0;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="font-sans bg-gray-50">
+    <div id="app" class="min-h-screen max-w-md mx-auto bg-white shadow-lg">
+        <!-- 頂部導航欄 -->
+        <header class="sticky top-0 z-10 p-4 shadow-sm" :style="{backgroundColor: colors.primary}">
+            <div class="flex items-center justify-between">
+                <h1 class="text-xl font-bold text-gray-800">旅行助手</h1>
+                <div class="flex items-center space-x-2">
+                    <button @click="toggleDarkMode" class="p-2 rounded-full hover:bg-gray-200 transition">
+                        <i :class="darkMode ? 'fas fa-sun text-yellow-500' : 'fas fa-moon text-gray-700'"></i>
+                    </button>
+                    <div class="text-sm text-gray-600">
+                        {{ currentDate }}
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 功能選項卡 -->
+            <div class="flex mt-4 space-x-1 overflow-x-auto scrollbar-thin">
+                <button 
+                    v-for="tab in tabs" 
+                    :key="tab.id"
+                    @click="activeTab = tab.id"
+                    class="flex-1 py-2 px-3 rounded-lg text-sm font-medium transition"
+                    :class="activeTab === tab.id 
+                        ? 'bg-white text-gray-800 shadow' 
+                        : 'text-gray-600 hover:bg-white/50'"
+                    :style="activeTab === tab.id ? {color: colors.secondary} : {}"
+                >
+                    <i :class="tab.icon" class="mr-1"></i>
+                    {{ tab.name }}
+                </button>
+            </div>
+        </header>
+
+        <main class="p-4 pb-24 overflow-y-auto scrollbar-thin" style="min-height: calc(100vh - 120px);">
+            <!-- 行程表 -->
+            <section v-if="activeTab === 'itinerary'" class="space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-lg font-semibold text-gray-800">行程規劃</h2>
+                    <button @click="addNewItinerary" class="p-2 rounded-full" :style="{backgroundColor: colors.accent1}">
+                        <i class="fas fa-plus text-white"></i>
+                    </button>
+                </div>
+                
+                <div v-for="item in itinerary" :key="item.id" class="rounded-xl p-4 shadow-md" :style="{backgroundColor: colors.card}">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <h3 class="font-medium text-gray-800">{{ item.title }}</h3>
+                            <p class="text-sm text-gray-600 mt-1">{{ item.time }}</p>
+                            <p class="text-sm text-gray-700 mt-2">{{ item.description }}</p>
+                        </div>
+                        <button @click="removeItinerary(item.id)" class="text-gray-400 hover:text-red-500">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </div>
+                    <div class="flex items-center mt-3">
+                        <span class="text-xs px-2 py-1 rounded-full mr-2" :style="{backgroundColor: colors.accent2, color: '#333'}">
+                            {{ item.type }}
+                        </span>
+                        <span class="text-xs text-gray-500">
+                            <i class="fas fa-map-marker-alt mr-1"></i>{{ item.location }}
+                        </span>
+                    </div>
+                </div>
+                
+                <div v-if="itinerary.length === 0" class="text-center py-8 text-gray-500">
+                    <i class="fas fa-calendar-plus text-4xl mb-3" :style="{color: colors.accent2}"></i>
+                    <p>還沒有行程安排，點擊右上角 + 按鈕新增</p>
+                </div>
+            </section>
+
+            <!-- 地圖 -->
+            <section v-if="activeTab === 'map'" class="space-y-4">
+                <h2 class="text-lg font-semibold text-gray-800">旅行地圖</h2>
+                
+                <div class="rounded-xl overflow-hidden shadow-md" style="height: 300px;">
+                    <!-- 這裡使用Google Maps API -->
+                    <div id="map" class="w-full h-full bg-gray-200 flex items-center justify-center">
+                        <div class="text-center p-4">
+                            <i class="fas fa-map-marked-alt text-4xl mb-3" :style="{color: colors.accent2}"></i>
+                            <p class="text-gray-700">地圖加載中...</p>
+                            <p class="text-sm text-gray-500 mt-2">實際應用中會顯示Google地圖</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="rounded-xl p-4 shadow-md" :style="{backgroundColor: colors.card}">
+                    <h3 class="font-medium text-gray-800 mb-2">地圖功能說明</h3>
+                    <ul class="space-y-2 text-sm text-gray-700">
+                        <li class="flex items-start">
+                            <i class="fas fa-search mt-1 mr-2" :style="{color: colors.secondary}"></i>
+                            <span>搜尋目的地並標記在地圖上</span>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fas fa-route mt-1 mr-2" :style="{color: colors.secondary}"></i>
+                            <span>規劃行程路線與交通方式</span>
+                        </li>
+                        <li class="flex items-start">
+                            <i class="fas fa-star mt-1 mr-2" :style="{color: colors.secondary}"></i>
+                            <span>收藏重要地點以便快速訪問</span>
+                        </li>
+                    </ul>
+                </div>
+                
+                <div class="grid grid-cols-2 gap-3">
+                    <button class="p-3 rounded-lg text-center shadow-sm" :style="{backgroundColor: colors.accent1}">
+                        <i class="fas fa-search text-white mb-1"></i>
+                        <p class="text-white text-sm font-medium">搜尋地點</p>
+                    </button>
+                    <button class="p-3 rounded-lg text-center shadow-sm" :style="{backgroundColor: colors.accent2}">
+                        <i class="fas fa-directions text-white mb-1"></i>
+                        <p class="text-white text-sm font-medium">路線規劃</p>
+                    </button>
+                </div>
+            </section>
+
+            <!-- 記賬功能 -->
+            <section v-if="activeTab === 'expense'" class="space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-lg font-semibold text-gray-800">旅行記賬</h2>
+                    <button @click="showAddExpense = true" class="p-2 rounded-full" :style="{backgroundColor: colors.accent1}">
+                        <i class="fas fa-plus text-white"></i>
+                    </button>
+                </div>
+                
+                <!-- 支出統計 -->
+                <div class="rounded-xl p-4 shadow-md" :style="{backgroundColor: colors.card}">
+                    <h3 class="font-medium text-gray-800 mb-3">支出統計</h3>
+                    <div class="flex justify-between items-center mb-4">
+                        <div>
+                            <p class="text-sm text-gray-600">總支出</p>
+                            <p class="text-2xl font-bold text-gray-800">NT$ {{ totalExpenses }}</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-sm text-gray-600">項目數</p>
+                            <p class="text-2xl font-bold" :style="{color: colors.secondary}">{{ expenses.length }}</p>
+                        </div>
+                    </div>
+                    
+                    <div class="space-y-2">
+                        <div v-for="category in expenseCategories" :key="category.name" class="flex items-center justify-between">
+                            <div class="flex items-center">
+                                <div class="w-3 h-3 rounded-full mr-2" :style="{backgroundColor: category.color}"></div>
+                                <span class="text-sm text-gray-700">{{ category.name }}</span>
+                            </div>
+                            <span class="text-sm font-medium">NT$ {{ category.amount }}</span>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 支出記錄 -->
+                <h3 class="font-medium text-gray-800 mt-6 mb-2">近期支出</h3>
+                <div v-for="item in expenses" :key="item.id" class="rounded-lg p-3 mb-2 shadow-sm" :style="{backgroundColor: colors.light}">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <h4 class="font-medium text-gray-800">{{ item.title }}</h4>
+                            <p class="text-xs text-gray-600">{{ item.date }} • {{ item.category }}</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="font-semibold text-gray-800">NT$ {{ item.amount }}</p>
+                            <button @click="removeExpense(item.id)" class="text-xs text-gray-400 hover:text-red-500 mt-1">
+                                <i class="fas fa-trash-alt"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
+                <div v-if="expenses.length === 0" class="text-center py-8 text-gray-500">
+                    <i class="fas fa-receipt text-4xl mb-3" :style="{color: colors.accent2}"></i>
+                    <p>還沒有支出記錄，點擊右上角 + 按鈕新增</p>
+                </div>
+            </section>
+
+            <!-- 購物清單 -->
+            <section v-if="activeTab === 'shopping'" class="space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-lg font-semibold text-gray-800">購物清單</h2>
+                    <div class="flex space-x-2">
+                        <button @click="showAddItem = true" class="p-2 rounded-full" :style="{backgroundColor: colors.accent1}">
+                            <i class="fas fa-plus text-white"></i>
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- 購物統計 -->
+                <div class="rounded-xl p-4 shadow-md" :style="{backgroundColor: colors.card}">
+                    <div class="flex justify-between items-center">
+                        <div>
+                            <p class="text-sm text-gray-600">總項目</p>
+                            <p class="text-2xl font-bold text-gray-800">{{ shoppingItems.length }}</p>
+                        </div>
+                        <div>
+                            <p class="text-sm text-gray-600">已完成</p>
+                            <p class="text-2xl font-bold" :style="{color: colors.secondary}">{{ completedItems }}</p>
+                        </div>
+                        <div class="text-right">
+                            <p class="text-sm text-gray-600">未完成</p>
+                            <p class="text-2xl font-bold text-gray-800">{{ shoppingItems.length - completedItems }}</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 購物項目 -->
+                <div v-for="item in shoppingItems" :key="item.id" class="rounded-lg p-3 mb-2 shadow-sm" :style="{backgroundColor: colors.light}">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center">
+                            <button @click="toggleItemComplete(item.id)" class="mr-3">
+                                <div class="w-6 h-6 rounded-full border-2 flex items-center justify-center" :style="{borderColor: colors.secondary}">
+                                    <i v-if="item.completed" class="fas fa-check text-xs" :style="{color: colors.secondary}"></i>
+                                </div>
+                            </button>
+                            <div>
+                                <h4 class="font-medium text-gray-800" :class="{'line-through text-gray-500': item.completed}">{{ item.name }}</h4>
+                                <p class="text-xs text-gray-600">{{ item.category }} • {{ item.store || '未指定商店' }}</p>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <p class="font-semibold text-gray-800">NT$ {{ item.price || '--' }}</p>
+                            <button @click="removeShoppingItem(item.id)" class="text-xs text-gray-400 hover:text-red-500 mt-1">
+                                <i class="fas fa-trash-alt"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                
+                <div v-if="shoppingItems.length === 0" class="text-center py-8 text-gray-500">
+                    <i class="fas fa-shopping-cart text-4xl mb-3" :style="{color: colors.accent2}"></i>
+                    <p>購物清單是空的，點擊右上角 + 按鈕新增</p>
+                </div>
+            </section>
+        </main>
+
+        <!-- 底部導航 -->
+        <footer class="fixed bottom-0 w-full max-w-md p-3 border-t border-gray-200 bg-white">
+            <div class="flex justify-around">
+                <button 
+                    v-for="tab in tabs" 
+                    :key="tab.id"
+                    @click="activeTab = tab.id"
+                    class="flex flex-col items-center p-2 rounded-lg transition"
+                    :class="activeTab === tab.id ? 'text-gray-800' : 'text-gray-500'"
+                >
+                    <i :class="tab.icon" class="text-xl mb-1"></i>
+                    <span class="text-xs">{{ tab.name }}</span>
+                </button>
+            </div>
+        </footer>
+
+        <!-- 新增行程模態框 -->
+        <div v-if="showAddItinerary" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div class="bg-white rounded-xl w-full max-w-md p-6 shadow-lg">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">新增行程</h3>
+                
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">行程名稱</label>
+                        <input v-model="newItinerary.title" type="text" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:outline-none" :style="{focusRingColor: colors.accent2}">
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">時間</label>
+                        <input v-model="newItinerary.time" type="text" class="w-full p-3 border border-gray-300 rounded-lg" placeholder="例如: 10:00 AM">
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">描述</label>
+                        <textarea v-model="newItinerary.description" rows="3" class="w-full p-3 border border-gray-300 rounded-lg"></textarea>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">類型</label>
+                            <select v-model="newItinerary.type" class="w-full p-3 border border-gray-300 rounded-lg">
+                                <option value="景點">景點</option>
+                                <option value="餐廳">餐廳</option>
+                                <option value="住宿">住宿</option>
+                                <option value="交通">交通</option>
+                            </select>
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">地點</label>
+                            <input v-model="newItinerary.location" type="text" class="w-full p-3 border border-gray-300 rounded-lg">
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="flex justify-end space-x-3 mt-6">
+                    <button @click="showAddItinerary = false" class="px-4 py-2 rounded-lg text-gray-700 hover:bg-gray-100">
+                        取消
+                    </button>
+                    <button @click="saveItinerary" class="px-4 py-2 rounded-lg text-white font-medium" :style="{backgroundColor: colors.secondary}">
+                        儲存行程
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 新增支出模態框 -->
+        <div v-if="showAddExpense" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div class="bg-white rounded-xl w-full max-w-md p-6 shadow-lg">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">新增支出</h3>
+                
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">項目名稱</label>
+                        <input v-model="newExpense.title" type="text" class="w-full p-3 border border-gray-300 rounded-lg">
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">金額</label>
+                            <input v-model="newExpense.amount" type="number" class="w-full p-3 border border-gray-300 rounded-lg">
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">類別</label>
+                            <select v-model="newExpense.category" class="w-full p-3 border border-gray-300 rounded-lg">
+                                <option value="飲食">飲食</option>
+                                <option value="住宿">住宿</option>
+                                <option value="交通">交通</option>
+                                <option value="購物">購物</option>
+                                <option value="娛樂">娛樂</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">日期</label>
+                        <input v-model="newExpense.date" type="date" class="w-full p-3 border border-gray-300 rounded-lg">
+                    </div>
+                </div>
+                
+                <div class="flex justify-end space-x-3 mt-6">
+                    <button @click="showAddExpense = false" class="px-4 py-2 rounded-lg text-gray-700 hover:bg-gray-100">
+                        取消
+                    </button>
+                    <button @click="saveExpense" class="px-4 py-2 rounded-lg text-white font-medium" :style="{backgroundColor: colors.secondary}">
+                        儲存支出
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 新增購物項目模態框 -->
+        <div v-if="showAddItem" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div class="bg-white rounded-xl w-full max-w-md p-6 shadow-lg">
+                <h3 class="text-lg font-semibold text-gray-800 mb-4">新增購物項目</h3>
+                
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">項目名稱</label>
+                        <input v-model="newItem.name" type="text" class="w-full p-3 border border-gray-300 rounded-lg">
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">類別</label>
+                            <select v-model="newItem.category" class="w-full p-3 border border-gray-300 rounded-lg">
+                                <option value="食品">食品</option>
+                                <option value="衣物">衣物</option>
+                                <option value="紀念品">紀念品</option>
+                                <option value="日用品">日用品</option>
+                            </select>
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">價格</label>
+                            <input v-model="newItem.price" type="number" class="w-full p-3 border border-gray-300 rounded-lg">
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">商店</label>
+                        <input v-model="newItem.store" type="text" class="w-full p-3 border border-gray-300 rounded-lg">
+                    </div>
+                </div>
+                
+                <div class="flex justify-end space-x-3 mt-6">
+                    <button @click="showAddItem = false" class="px-4 py-2 rounded-lg text-gray-700 hover:bg-gray-100">
+                        取消
+                    </button>
+                    <button @click="saveShoppingItem" class="px-4 py-2 rounded-lg text-white font-medium" :style="{backgroundColor: colors.secondary}">
+                        儲存項目
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+        
+        createApp({
+            data() {
+                return {
+                    colors: {
+                        primary: '#EFEFF1',
+                        secondary: '#C9CBE0',
+                        accent1: '#ECD4D4',
+                        accent2: '#CCDBE2',
+                        card: '#FFFFFF',
+                        light: '#F9F9F9'
+                    },
+                    darkMode: false,
+                    currentDate: new Date().toLocaleDateString('zh-TW', { 
+                        year: 'numeric', 
+                        month: 'long', 
+                        day: 'numeric',
+                        weekday: 'long'
+                    }),
+                    tabs: [
+                        { id: 'itinerary', name: '行程表', icon: 'fas fa-calendar-alt' },
+                        { id: 'map', name: '地圖', icon: 'fas fa-map' },
+                        { id: 'expense', name: '記賬', icon: 'fas fa-wallet' },
+                        { id: 'shopping', name: '購物清單', icon: 'fas fa-shopping-cart' }
+                    ],
+                    activeTab: 'itinerary',
+                    
+                    // 行程表數據
+                    itinerary: [
+                        { id: 1, title: '抵達桃園機場', time: '09:00 AM', description: '搭乘機場捷運前往台北車站', type: '交通', location: '桃園機場' },
+                        { id: 2, title: '台北101觀景台', time: '11:00 AM', description: '欣賞台北市全景', type: '景點', location: '台北101' },
+                        { id: 3, title: '鼎泰豐午餐', time: '01:00 PM', description: '品嚐著名小籠包', type: '餐廳', location: '信義區' }
+                    ],
+                    showAddItinerary: false,
+                    newItinerary: {
+                        title: '',
+                        time: '',
+                        description: '',
+                        type: '景點',
+                        location: ''
+                    },
+                    
+                    // 記賬數據
+                    expenses: [
+                        { id: 1, title: '早餐', amount: 150, category: '飲食', date: '2023-10-15' },
+                        { id: 2, title: '捷運票', amount: 50, category: '交通', date: '2023-10-15' },
+                        { id: 3, title: '101門票', amount: 600, category: '娛樂', date: '2023-10-15' }
+                    ],
+                    expenseCategories: [
+                        { name: '飲食', amount: 150, color: '#F87171' },
+                        { name: '住宿', amount: 0, color: '#60A5FA' },
+                        { name: '交通', amount: 50, color: '#34D399' },
+                        { name: '購物', amount: 0, color: '#A78BFA' },
+                        { name: '娛樂', amount: 600, color: '#FBBF24' }
+                    ],
+                    showAddExpense: false,
+                    newExpense: {
+                        title: '',
+                        amount: 0,
+                        category: '飲食',
+                        date: new Date().toISOString().slice(0, 10)
+                    },
+                    
+                    // 購物清單數據
+                    shoppingItems: [
+                        { id: 1, name: '鳳梨酥', category: '食品', price: 350, store: '佳德糕餅', completed: true },
+                        { id: 2, name: '茶葉', category: '食品', price: 800, store: '天仁茗茶', completed: false },
+                        { id: 3, name: '台北101鑰匙圈', category: '紀念品', price: 150, store: '台北101', completed: false }
+                    ],
+                    showAddItem: false,
+                    newItem: {
+                        name: '',
+                        category: '食品',
+                        price: 0,
+                        store: ''
+                    }
+                };
+            },
+            computed: {
+                totalExpenses() {
+                    return this.expenses.reduce((sum, expense) => sum + parseInt(expense.amount), 0);
+                },
+                completedItems() {
+                    return this.shoppingItems.filter(item => item.completed).length;
+                }
+            },
+            methods: {
+                toggleDarkMode() {
+                    this.darkMode = !this.darkMode;
+                    if (this.darkMode) {
+                        document.body.classList.add('bg-gray-900', 'text-white');
+                    } else {
+                        document.body.classList.remove('bg-gray-900', 'text-white');
+                    }
+                },
+                
+                // 行程表方法
+                addNewItinerary() {
+                    this.showAddItinerary = true;
+                    this.newItinerary = {
+                        title: '',
+                        time: '',
+                        description: '',
+                        type: '景點',
+                        location: ''
+                    };
+                },
+                saveItinerary() {
+                    const newId = this.itinerary.length > 0 ? Math.max(...this.itinerary.map(i => i.id)) + 1 : 1;
+                    this.itinerary.push({
+                        id: newId,
+                        ...this.newItinerary
+                    });
+                    this.showAddItinerary = false;
+                },
+                removeItinerary(id) {
+                    this.itinerary = this.itinerary.filter(item => item.id !== id);
+                },
+                
+                // 記賬方法
+                saveExpense() {
+                    const newId = this.expenses.length > 0 ? Math.max(...this.expenses.map(e => e.id)) + 1 : 1;
+                    this.expenses.push({
+                        id: newId,
+                        ...this.newExpense
+                    });
+                    
+                    // 更新類別統計
+                    this.updateExpenseCategories();
+                    this.showAddExpense = false;
+                },
+                removeExpense(id) {
+                    this.expenses = this.expenses.filter(item => item.id !== id);
+                    this.updateExpenseCategories();
+                },
+                updateExpenseCategories() {
+                    this.expenseCategories.forEach(category => {
+                        category.amount = this.expenses
+                            .filter(expense => expense.category === category.name)
+                            .reduce((sum, expense) => sum + parseInt(expense.amount), 0);
+                    });
+                },
+                
+                // 購物清單方法
+                saveShoppingItem() {
+                    const newId = this.shoppingItems.length > 0 ? Math.max(...this.shoppingItems.map(i => i.id)) + 1 : 1;
+                    this.shoppingItems.push({
+                        id: newId,
+                        completed: false,
+                        ...this.newItem
+                    });
+                    this.showAddItem = false;
+                },
+                removeShoppingItem(id) {
+                    this.shoppingItems = this.shoppingItems.filter(item => item.id !== id);
+                },
+                toggleItemComplete(id) {
+                    const item = this.shoppingItems.find(item => item.id === id);
+                    if (item) {
+                        item.completed = !item.completed;
+                    }
+                }
+            },
+            mounted() {
+                // 初始化地圖 (這裡只是模擬，實際需要Google Maps API密鑰)
+                this.updateExpenseCategories();
+                
+                // 設定今天的日期為預設
+                this.newExpense.date = new Date().toISOString().slice(0, 10);
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
